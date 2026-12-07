@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { pathToFileURL } from 'node:url'
 
 // renovate: datasource=npm depName=@evlog/telemetry
-const TELEMETRY_VERSION = '0.3.1'
+const TELEMETRY_VERSION = '0.4.0'
 const ENDPOINT = 'https://telemetry.evlog.cloud/api/telemetry/ingest'
 const exec = promisify(execFile)
 
