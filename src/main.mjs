@@ -9,8 +9,8 @@ import { findings, workflowCommand } from './lib/findings.mjs'
 import { InputError, readInputs, resolveBaseline } from './lib/inputs.mjs'
 import { expandPackages, isPackage, toPosix } from './lib/packages.mjs'
 import { aggregate, writeOutputs } from './lib/outputs.mjs'
-import { runWithTelemetry, scanFields } from './lib/telemetry.mjs'
-import { packageLine, plain, renderReport, renderSummary, verdict } from './lib/report.mjs'
+import { ACTION_EXECUTION_FAILED, GATE_FAILED, runWithTelemetry, scanFields } from './lib/telemetry.mjs'
+import { gateFailure, packageLine, plain, renderReport, renderSummary, verdict } from './lib/report.mjs'
 
 const CHECK_NAME = 'evlog map'
 
@@ -163,7 +163,11 @@ async function main(inputs, telemetry) {
 
   writeOutputs(outputs, event.outputFile)
 
-  if (!outputs.passed && inputs.gate) process.exitCode = 1
+  if (!outputs.passed && inputs.gate) {
+    telemetry?.fail(GATE_FAILED)
+    fail(`gate failed (${GATE_FAILED}): ${gateFailure(results, { baselineRef })}`)
+    process.exitCode = 1
+  }
 }
 
 Promise.resolve().then(() => {
@@ -171,6 +175,7 @@ Promise.resolve().then(() => {
   if (!inputs.telemetry) process.env.EVLOG_TELEMETRY = '0'
   return runWithTelemetry(inputs, telemetry => main(inputs, telemetry), { notice })
 }).catch((error) => {
-  fail(error instanceof InputError ? error.message : `${error.message}`)
-  process.exitCode = error instanceof InputError ? 2 : 1
+  const input = error instanceof InputError
+  fail(`action failed (${ACTION_EXECUTION_FAILED}, stage ${error.stage ?? (input ? 'inputs' : 'unknown')}): ${error.message}`)
+  process.exitCode = input ? 2 : 1
 })

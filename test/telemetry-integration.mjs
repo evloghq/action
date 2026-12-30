@@ -21,11 +21,13 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const endpoint = `http://127.0.0.1:${server.address().port}/ingest`
 
 try {
-  for (const [name, override, expectEvents] of [
-    ['enabled', {}, true],
-    ['input', { INPUT_TELEMETRY: 'false', EVLOG_TELEMETRY: '1' }, false],
-    ['env', { EVLOG_TELEMETRY: '0' }, false],
-    ['dnt', { DO_NOT_TRACK: '1', EVLOG_TELEMETRY: '1' }, false],
+  for (const [name, override, expected] of [
+    ['enabled', {}, { exit: 0 }],
+    ['gate', { INPUT_GATE: 'true' }, { exit: 1, code: 'GATE_FAILED', line: '::error title=evlog::gate failed (GATE_FAILED): score ' }],
+    ['crash', { INPUT_VERSION: '0.0.1' }, { exit: 1, code: 'ACTION_EXECUTION_FAILED', stage: 'cli', line: '::error title=evlog::action failed (ACTION_EXECUTION_FAILED, stage cli): ' }],
+    ['input', { INPUT_TELEMETRY: 'false', EVLOG_TELEMETRY: '1' }, { exit: 0, none: true }],
+    ['env', { EVLOG_TELEMETRY: '0' }, { exit: 0, none: true }],
+    ['dnt', { DO_NOT_TRACK: '1', EVLOG_TELEMETRY: '1' }, { exit: 0, none: true }],
   ]) {
     batches.length = 0
     const env = {
@@ -55,23 +57,47 @@ try {
     delete env.GITHUB_EVENT_PATH
     delete env.GITHUB_STEP_SUMMARY
     delete env.GITHUB_OUTPUT
-    await exec(process.execPath, [join(root, 'src/main.mjs')], { cwd: root, env, timeout: 90_000 })
-    if (expectEvents) {
-      const action = batches.filter(event => event.tool.name === 'evlog-action')
-      const cli = batches.filter(event => event.tool.name === 'evlog-cli')
-      assert.equal(new Set(action.map(event => event.idempotencyKey)).size, 1)
-      assert.ok(cli.length > 0, 'CLI scans must emit their own telemetry')
-      assert.equal(action[0].outcome, 'success')
-      assert.equal(action[0].custom.gatePassed, false)
-      assert.equal(action[0].custom.packages, 1)
-      assert.equal(action[0].custom.entryPoints, 4)
-      assert.equal(action[0].custom.checkOutcome, 'disabled')
-      assert.equal(action[0].custom.commentOutcome, 'disabled')
-      console.log(`${name}: action + CLI events received; gatePassed=false; entryPoints=4`)
+    const run = await exec(process.execPath, [join(root, 'src/main.mjs')], { cwd: root, env, timeout: 90_000 })
+      .then(({ stdout }) => ({ exit: 0, stdout }), error => ({ exit: error.code, stdout: error.stdout }))
+    assert.equal(run.exit, expected.exit, `${name} exit code`)
+    const errors = run.stdout.split('\n').filter(line => line.startsWith('::error'))
+    if (expected.line) {
+      assert.equal(errors.length, 1, `${name} must explain the failure in one line`)
+      assert.ok(errors[0].startsWith(expected.line), errors[0])
     } else {
+      assert.equal(errors.length, 0, `${name} must not print an error`)
+    }
+    if (expected.none) {
       assert.equal(batches.length, 0, `${name} must disable both layers`)
       console.log(`${name}: no action or CLI events`)
+      continue
     }
+    const action = batches.filter(event => event.tool.name === 'evlog-action')
+    assert.equal(action.length, 1)
+    assert.equal(action[0].flags.minScore, 100)
+    if (expected.code) {
+      assert.equal(action[0].outcome, 'error')
+      assert.equal(action[0].errorCode, expected.code)
+    } else {
+      assert.equal(action[0].outcome, 'success')
+      assert.equal(action[0].errorCode, undefined)
+    }
+    if (expected.stage) {
+      assert.equal(action[0].custom.errorStage, expected.stage)
+      assert.equal(action[0].custom.score, undefined)
+      console.log(`${name}: exit ${run.exit}; ${expected.code} at ${expected.stage}; ${errors[0]}`)
+      continue
+    }
+    assert.equal(action[0].custom.errorStage, undefined)
+    assert.ok(batches.some(event => event.tool.name === 'evlog-cli'), 'CLI scans must emit their own telemetry')
+    assert.equal(action[0].custom.gatePassed, false)
+    assert.equal(typeof action[0].custom.score, 'number')
+    assert.ok(action[0].custom.score < 100)
+    assert.equal(action[0].custom.packages, 1)
+    assert.equal(action[0].custom.entryPoints, 4)
+    assert.equal(action[0].custom.checkOutcome, 'disabled')
+    assert.equal(action[0].custom.commentOutcome, 'disabled')
+    console.log(`${name}: exit ${run.exit}; ${expected.code ?? 'success'}; score ${action[0].custom.score} under min-score ${action[0].flags.minScore}${errors[0] ? `; ${errors[0]}` : ''}`)
   }
 } finally {
   await new Promise(resolve => server.close(resolve))

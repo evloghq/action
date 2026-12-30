@@ -141,7 +141,16 @@ GitHub's current pull request diff folds annotations into the alerts counter at 
 
 ## Disable or redirect telemetry
 
-The action emits one `evlog-action` event with duration, execution outcome, aggregate scan counts, gate result, and check/comment delivery outcomes. Its CLI scans also emit their own `evlog-cli` events with scan-specific counters. A gate that rejects a scan is recorded as `gatePassed: false`, not an action execution error.
+The action emits one `evlog-action` event with duration, execution outcome, aggregate scan counts, gate result, and check/comment delivery outcomes. Its CLI scans also emit their own `evlog-cli` events with scan-specific counters.
+
+A run that fails the job records one of two error codes, and the job log names it in a single `::error` line:
+
+| Code | When | Recorded with | Job log |
+|------|------|---------------|---------|
+| `GATE_FAILED` | The scan finished and `gate: true` rejected it: the score is under `min-score`, or the baseline regressed. | `score`, `minScore`, `gatePassed: false` | `gate failed (GATE_FAILED): score 64/100, below min-score 80` |
+| `ACTION_EXECUTION_FAILED` | The action itself threw: invalid inputs, baseline checkout, CLI install or scan, check run, or comment. | `errorStage`: `inputs`, `baseline`, `cli`, `check`, `comment` or `unknown` | `action failed (ACTION_EXECUTION_FAILED, stage cli): …` |
+
+Both fail the job. An input rejected before the run starts, such as `min-score: 150`, prints the `ACTION_EXECUTION_FAILED` line and exits 2 without sending an event; an input error found later in the run, such as `packages` matching nothing, is recorded with `errorStage: inputs`. With `gate: false`, a score under `min-score` is recorded as a success with `gatePassed: false`.
 
 Set `telemetry: false` to disable both:
 
