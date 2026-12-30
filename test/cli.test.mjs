@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -35,7 +35,8 @@ describe('gateArgs', () => {
 describe('projectCli', () => {
   /* A package with `@evlog/cli` installed, and an `npx` that reports the version the spec runs there. */
   async function project({ installed, runs }) {
-    const dir = await mkdtemp(join(tmpdir(), 'evlog-action-cli-'))
+    /* The CLI path comes back resolved, and macOS's tmpdir is a symlink. */
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'evlog-action-cli-')))
     await writeFile(join(dir, 'package.json'), '{"name":"app"}')
     if (installed) {
       const cli = join(dir, 'node_modules/@evlog/cli')
