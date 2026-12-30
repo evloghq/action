@@ -104,6 +104,13 @@ export function verdict(results, { baselineRef } = {}) {
   return parts.join(' · ')
 }
 
+/** What the gate failed on, for the one job-log line that ends a gated run. */
+export function gateFailure(results, { baselineRef } = {}) {
+  const reasons = [...new Set(results.flatMap(result => result.reasons))]
+    .map(reason => reason === 'regressed' ? `regressed against ${baselineRef ?? 'the baseline'}` : reason.replace('--min-score', 'min-score'))
+  return `score ${lowest(results)}/100${reasons.length > 0 ? `, ${reasons.join(', ')}` : ''}`
+}
+
 /** The per-package line of the job log and the fallback annotations. */
 export function packageLine(result, { baselineRef } = {}) {
   const { summary } = result

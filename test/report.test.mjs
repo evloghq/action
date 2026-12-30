@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { grade, headline, packageLine, plain, prioritize, renderReport, renderSummary, verdict } from '../src/lib/report.mjs'
+import { gateFailure, grade, headline, packageLine, plain, prioritize, renderReport, renderSummary, verdict } from '../src/lib/report.mjs'
 
 const route = (path, { score = 100, checks = {}, sensitivity = 'none', file = 'src/x.ts', line = 1, id = path, method = 'GET' } = {}) => ({
   id, method, path, file, handler: { line }, score, sensitivity: { level: sensitivity, reasons: [] },
@@ -76,6 +76,20 @@ describe('packageLine', () => {
   it('reads like the CLI closing line, with the ref in place of the file', () => {
     assert.equal(packageLine(result({ score: 56, reasons: ['below --min-score 80', 'regressed'] }), { baselineRef: 'main' }), 'score 56/100 (needs work): 3 instrumented, 1 partial, 1 dark; below --min-score 80; regressed against main')
     assert.equal(packageLine(result()), 'score 82/100 (good): 3 instrumented, 1 partial, 1 dark')
+  })
+})
+
+describe('gateFailure', () => {
+  it('names the lowest score and every reason once', () => {
+    const results = [
+      result({ score: 72, status: 'failed', reasons: ['below --min-score 80'] }),
+      result({ name: 'api', score: 56, status: 'failed', reasons: ['below --min-score 80', 'regressed'] }),
+    ]
+    assert.equal(gateFailure(results, { baselineRef: 'main' }), 'score 56/100, below min-score 80, regressed against main')
+  })
+
+  it('names the baseline generically when no ref is known', () => {
+    assert.equal(gateFailure([result({ score: 90, status: 'failed', reasons: ['regressed'] })]), 'score 90/100, regressed against the baseline')
   })
 })
 

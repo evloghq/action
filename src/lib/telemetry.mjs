@@ -11,6 +11,11 @@ const TELEMETRY_VERSION = '0.4.0'
 const ENDPOINT = 'https://telemetry.evlog.cloud/api/telemetry/ingest'
 const exec = promisify(execFile)
 
+/** The run finished and the gate rejected the score or found a regression. */
+export const GATE_FAILED = 'GATE_FAILED'
+/** The action threw: inputs, baseline, scan, check run or comment. `errorStage` says which. */
+export const ACTION_EXECUTION_FAILED = 'ACTION_EXECUTION_FAILED'
+
 export const COLLECT_FIELDS = {
   baselineMode: ['none', 'base', 'spec'],
   checkOutcome: ['disabled', 'created', 'skipped', 'failed'],
@@ -98,7 +103,7 @@ export async function runWithTelemetry(inputs, work, {
       } catch (error) {
         workError = error
         telemetry?.set?.({ errorStage: workError?.stage ?? 'unknown' })
-        throw Object.assign(new Error('Action execution failed'), { code: 'ACTION_EXECUTION_FAILED' })
+        throw Object.assign(new Error('Action execution failed'), { code: ACTION_EXECUTION_FAILED })
       }
     }, {
       flags: {
